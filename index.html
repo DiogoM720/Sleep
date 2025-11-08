@@ -1,0 +1,276 @@
+import React, { useState, useEffect } from 'react';
+import { Moon, Sun, Clock, TrendingUp, Calendar, Plus, Trash2 } from 'lucide-react';
+
+export default function SleepTracker() {
+  const [sleepEntries, setSleepEntries] = useState([]);
+  const [bedtime, setBedtime] = useState('');
+  const [wakeTime, setWakeTime] = useState('');
+  const [quality, setQuality] = useState(3);
+  const [notes, setNotes] = useState('');
+  const [showForm, setShowForm] = useState(false);
+
+  useEffect(() => {
+    loadEntries();
+  }, []);
+
+  const loadEntries = async () => {
+    try {
+      const keys = await window.storage.list('sleep:');
+      if (keys && keys.keys) {
+        const entries = await Promise.all(
+          keys.keys.map(async (key) => {
+            const result = await window.storage.get(key);
+            return result ? JSON.parse(result.value) : null;
+          })
+        );
+        setSleepEntries(entries.filter(e => e).sort((a, b) => 
+          new Date(b.date) - new Date(a.date)
+        ));
+      }
+    } catch (error) {
+      console.log('No previous entries found');
+    }
+  };
+
+  const calculateDuration = (bedtime, wakeTime) => {
+    const bed = new Date(`2000-01-01 ${bedtime}`);
+    let wake = new Date(`2000-01-01 ${wakeTime}`);
+    
+    if (wake < bed) {
+      wake.setDate(wake.getDate() + 1);
+    }
+    
+    const diff = wake - bed;
+    const hours = Math.floor(diff / (1000 * 60 * 60));
+    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+    
+    return { hours, minutes, total: diff / (1000 * 60 * 60) };
+  };
+
+  const addEntry = async () => {
+    if (!bedtime || !wakeTime) return;
+
+    const duration = calculateDuration(bedtime, wakeTime);
+    const entry = {
+      id: Date.now(),
+      date: new Date().toISOString(),
+      bedtime,
+      wakeTime,
+      duration: duration.total,
+      quality,
+      notes
+    };
+
+    try {
+      await window.storage.set(`sleep:${entry.id}`, JSON.stringify(entry));
+      setSleepEntries([entry, ...sleepEntries]);
+      setBedtime('');
+      setWakeTime('');
+      setQuality(3);
+      setNotes('');
+      setShowForm(false);
+    } catch (error) {
+      console.error('Failed to save entry:', error);
+    }
+  };
+
+  const deleteEntry = async (id) => {
+    try {
+      await window.storage.delete(`sleep:${id}`);
+      setSleepEntries(sleepEntries.filter(e => e.id !== id));
+    } catch (error) {
+      console.error('Failed to delete entry:', error);
+    }
+  };
+
+  const getAverages = () => {
+    if (sleepEntries.length === 0) return { avgDuration: 0, avgQuality: 0 };
+    
+    const totalDuration = sleepEntries.reduce((sum, e) => sum + e.duration, 0);
+    const totalQuality = sleepEntries.reduce((sum, e) => sum + e.quality, 0);
+    
+    return {
+      avgDuration: totalDuration / sleepEntries.length,
+      avgQuality: totalQuality / sleepEntries.length
+    };
+  };
+
+  const formatDuration = (hours) => {
+    const h = Math.floor(hours);
+    const m = Math.round((hours - h) * 60);
+    return `${h}h ${m}m`;
+  };
+
+  const averages = getAverages();
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-indigo-900 via-purple-900 to-pink-900 p-6">
+      <div className="max-w-4xl mx-auto">
+        <div className="text-center mb-8">
+          <div className="flex items-center justify-center gap-3 mb-2">
+            <Moon className="text-yellow-300" size={40} />
+            <h1 className="text-4xl font-bold text-white">Sleep Tracker</h1>
+          </div>
+          <p className="text-purple-200">Track your sleep patterns and improve your rest</p>
+        </div>
+
+        {sleepEntries.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+            <div className="bg-white bg-opacity-10 backdrop-blur-lg rounded-2xl p-6 text-white">
+              <div className="flex items-center gap-3 mb-2">
+                <Clock className="text-blue-300" size={24} />
+                <h3 className="text-lg font-semibold">Average Sleep</h3>
+              </div>
+              <p className="text-3xl font-bold">{formatDuration(averages.avgDuration)}</p>
+            </div>
+            
+            <div className="bg-white bg-opacity-10 backdrop-blur-lg rounded-2xl p-6 text-white">
+              <div className="flex items-center gap-3 mb-2">
+                <TrendingUp className="text-green-300" size={24} />
+                <h3 className="text-lg font-semibold">Average Quality</h3>
+              </div>
+              <p className="text-3xl font-bold">{averages.avgQuality.toFixed(1)}/5</p>
+            </div>
+          </div>
+        )}
+
+        <button
+          onClick={() => setShowForm(!showForm)}
+          className="w-full bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-xl p-4 mb-6 font-semibold flex items-center justify-center gap-2 hover:from-purple-600 hover:to-pink-600 transition"
+        >
+          <Plus size={24} />
+          {showForm ? 'Cancel' : 'Add Sleep Entry'}
+        </button>
+
+        {showForm && (
+          <div className="bg-white bg-opacity-10 backdrop-blur-lg rounded-2xl p-6 mb-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+              <div>
+                <label className="block text-white mb-2 font-medium">Bedtime</label>
+                <input
+                  type="time"
+                  value={bedtime}
+                  onChange={(e) => setBedtime(e.target.value)}
+                  className="w-full bg-white bg-opacity-20 text-white rounded-lg p-3 border border-white border-opacity-30"
+                />
+              </div>
+              
+              <div>
+                <label className="block text-white mb-2 font-medium">Wake Time</label>
+                <input
+                  type="time"
+                  value={wakeTime}
+                  onChange={(e) => setWakeTime(e.target.value)}
+                  className="w-full bg-white bg-opacity-20 text-white rounded-lg p-3 border border-white border-opacity-30"
+                />
+              </div>
+            </div>
+
+            <div className="mb-4">
+              <label className="block text-white mb-2 font-medium">Sleep Quality (1-5)</label>
+              <div className="flex gap-2">
+                {[1, 2, 3, 4, 5].map((val) => (
+                  <button
+                    key={val}
+                    onClick={() => setQuality(val)}
+                    className={`flex-1 p-3 rounded-lg font-semibold transition ${
+                      quality === val
+                        ? 'bg-yellow-400 text-gray-900'
+                        : 'bg-white bg-opacity-20 text-white hover:bg-opacity-30'
+                    }`}
+                  >
+                    {val}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mb-4">
+              <label className="block text-white mb-2 font-medium">Notes (optional)</label>
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="How did you sleep? Any dreams?"
+                className="w-full bg-white bg-opacity-20 text-white rounded-lg p-3 border border-white border-opacity-30 placeholder-purple-200"
+                rows="3"
+              />
+            </div>
+
+            <button
+              onClick={addEntry}
+              disabled={!bedtime || !wakeTime}
+              className="w-full bg-green-500 text-white rounded-lg p-3 font-semibold hover:bg-green-600 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Save Entry
+            </button>
+          </div>
+        )}
+
+        <div className="space-y-4">
+          {sleepEntries.map((entry) => {
+            const duration = entry.duration;
+            const date = new Date(entry.date);
+            
+            return (
+              <div
+                key={entry.id}
+                className="bg-white bg-opacity-10 backdrop-blur-lg rounded-2xl p-6 text-white"
+              >
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex items-center gap-3">
+                    <Calendar className="text-purple-300" size={24} />
+                    <div>
+                      <p className="font-semibold text-lg">
+                        {date.toLocaleDateString('en-US', { 
+                          weekday: 'short', 
+                          month: 'short', 
+                          day: 'numeric' 
+                        })}
+                      </p>
+                      <p className="text-purple-200 text-sm">
+                        {entry.bedtime} - {entry.wakeTime}
+                      </p>
+                    </div>
+                  </div>
+                  
+                  <button
+                    onClick={() => deleteEntry(entry.id)}
+                    className="text-red-300 hover:text-red-500 transition"
+                  >
+                    <Trash2 size={20} />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 mb-3">
+                  <div>
+                    <p className="text-purple-200 text-sm mb-1">Duration</p>
+                    <p className="text-2xl font-bold">{formatDuration(duration)}</p>
+                  </div>
+                  
+                  <div>
+                    <p className="text-purple-200 text-sm mb-1">Quality</p>
+                    <p className="text-2xl font-bold">{entry.quality}/5</p>
+                  </div>
+                </div>
+
+                {entry.notes && (
+                  <div className="bg-white bg-opacity-10 rounded-lg p-3 mt-3">
+                    <p className="text-sm text-purple-100">{entry.notes}</p>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {sleepEntries.length === 0 && !showForm && (
+            <div className="text-center py-12 text-purple-200">
+              <Moon className="mx-auto mb-4 text-purple-300" size={48} />
+              <p className="text-lg">No sleep entries yet.</p>
+              <p className="text-sm">Click "Add Sleep Entry" to get started!</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
